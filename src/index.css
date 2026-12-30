@@ -23,10 +23,14 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    left: 2.6rem;
+    left: 3rem; /* between the checkbox and the text */
     width: 1px;
     background: rgba(217, 83, 79, 0.55);
     pointer-events: none;
+  }
+  /* no drag handle on touch screens, so rows start further left */
+  @media (hover: none) {
+    .paper-sheet::before { left: 1.875rem; }
   }
   /* rubber-stamp priority labels */
   .stamp {
