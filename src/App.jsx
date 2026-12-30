@@ -17,6 +17,20 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
+function loadTodos() {
+  const raw = localStorage.getItem(LS_KEY)
+  if (!raw) return []
+  try {
+    const todos = JSON.parse(raw)
+    if (Array.isArray(todos)) return todos
+  } catch {
+    // handled below
+  }
+  // keep the unreadable data so the next save doesn't destroy it
+  localStorage.setItem(`${LS_KEY}-corrupt`, raw)
+  return []
+}
+
 function parseISODate(str) {
   if (!str) return null
   const [y, m, d] = str.split('-').map(Number)
@@ -57,7 +71,7 @@ function TodoItem({ todo, onToggle, onEdit, onDelete, isEditing, dragHandlers, i
       } ${isDragging ? 'opacity-40' : ''} ${isDropTarget ? 'drop-target' : ''}`}
     >
       {/* Drag handle */}
-      <span className="drag-handle cursor-grab opacity-0 group-hover:opacity-40 hover:!opacity-80 transition-opacity flex-shrink-0" title="Drag to reorder">
+      <span className="drag-handle cursor-grab opacity-0 group-hover:opacity-40 hover:!opacity-80 transition-opacity flex-shrink-0 [@media(hover:none)]:hidden" title="Drag to reorder">
         <svg width="10" height="14" viewBox="0 0 10 16" fill="currentColor">
           <circle cx="2" cy="2" r="1.4" /><circle cx="8" cy="2" r="1.4" />
           <circle cx="2" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" />
@@ -67,6 +81,9 @@ function TodoItem({ todo, onToggle, onEdit, onDelete, isEditing, dragHandlers, i
 
       {/* Checkbox: square ink box */}
       <button
+        role="checkbox"
+        aria-checked={todo.isCompleted}
+        aria-label={todo.todo}
         onClick={() => onToggle(todo.id)}
         className={`w-[18px] h-[18px] border-2 rounded-[3px] flex-shrink-0 flex items-center justify-center transition-all duration-150 ${
           todo.isCompleted
@@ -102,8 +119,8 @@ function TodoItem({ todo, onToggle, onEdit, onDelete, isEditing, dragHandlers, i
         {p.label}
       </span>
 
-      {/* Actions: visible on hover */}
-      <div className="flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+      {/* Actions: visible on hover, always on touch */}
+      <div className="flex gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity duration-150">
         <button
           onClick={() => onEdit(todo.id)}
           title="Edit"
@@ -259,7 +276,7 @@ function DatePicker({ value, onChange }) {
 export default function App() {
   const [todoText, setTodoText]   = useState('')
   const [dueDate, setDueDate]     = useState('')
-  const [todos, setTodos]         = useState([])
+  const [todos, setTodos]         = useState(loadTodos)
   const [editId, setEditId]       = useState(null)
   const [filter, setFilter]       = useState('all')      // all | active | completed
   const [priority, setPriority]   = useState('medium')
@@ -271,12 +288,6 @@ export default function App() {
   const inputRef  = useRef(null)
   const fileRef   = useRef(null)
   const undoTimer = useRef(null)
-
-  // Load from localStorage once
-  useEffect(() => {
-    const stored = localStorage.getItem(LS_KEY)
-    if (stored) setTodos(JSON.parse(stored))
-  }, [])
 
   // Keyboard shortcuts: "/" focuses the input, Escape cancels editing/search
   useEffect(() => {
@@ -336,6 +347,7 @@ export default function App() {
     const removed = todos[index]
 
     persist(todos.filter(t => t.id !== id))
+    if (id === editId) cancelEdit()
 
     clearTimeout(undoTimer.current)
     setToast({ todo: removed, index })
@@ -354,7 +366,10 @@ export default function App() {
   const handleToggle = (id) =>
     persist(todos.map(t => t.id === id ? { ...t, isCompleted: !t.isCompleted } : t))
 
-  const clearCompleted = () => persist(todos.filter(t => !t.isCompleted))
+  const clearCompleted = () => {
+    if (todos.some(t => t.id === editId && t.isCompleted)) cancelEdit()
+    persist(todos.filter(t => !t.isCompleted))
+  }
 
   const cancelEdit = () => {
     setEditId(null)
@@ -414,7 +429,9 @@ export default function App() {
             dueDate: t.dueDate || null,
             createdAt: t.createdAt || Date.now(),
           }))
-        persist(valid)
+        // add to the current list, never replace it
+        const known = new Set(todos.map(t => t.id))
+        persist([...todos, ...valid.filter(t => !known.has(t.id))])
       } catch {
         alert('That file doesn\'t look like a valid iDO export.')
       }
